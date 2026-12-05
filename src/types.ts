@@ -173,13 +173,31 @@ export interface HomeSeries {
   buckets: { time: string; value: number }[];
 }
 
-export interface HomeCommand {
+/** What the guest asked of a heating (contract 2): the wish, validated by the recipe, not here. */
+export interface HeatingPayload {
+  mode: "comfort" | "frost";
+  setpoint: number | null;
+}
+
+interface HomeCommandBase {
   id: number;
   propertyId: number;
   equipmentId: string;
-  value: "on" | "off";
   issuedAt: string;
 }
+
+/** A light's command; `kind` is absent from a guestFlow that speaks contract 1. */
+export interface LightCommand extends HomeCommandBase {
+  kind?: "light";
+  value: "on" | "off";
+}
+
+export interface HeatingCommand extends HomeCommandBase {
+  kind: "heating";
+  payload: HeatingPayload;
+}
+
+export type HomeCommand = LightCommand | HeatingCommand;
 
 export interface HomeResult {
   id: number;
