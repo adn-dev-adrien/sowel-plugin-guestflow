@@ -454,7 +454,7 @@ class GuestFlowPlugin implements IntegrationPlugin {
           this.deviceManager.updateDeviceStatus(PLUGIN_ID, sourceId, "online");
         }
         const values = valuesOf(this.memory, id, now);
-        this.deviceManager.updateDeviceData(PLUGIN_ID, sourceId, { ...values });
+        this.deviceManager.updateDeviceData(PLUGIN_ID, sourceId, { ...values, propertyId: Number(id) });
       } catch (err) {
         this.logger.warn(
           { property: id, err: err instanceof Error ? err.message : String(err) },

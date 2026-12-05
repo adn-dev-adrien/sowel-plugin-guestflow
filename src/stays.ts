@@ -48,6 +48,8 @@ export function discoveredDeviceOf(propertyName: string, propertyId: number | st
       { key: "occupied", type: "boolean", category: "generic" },
       { key: "arrival", type: "text", category: "generic" },
       { key: "departure", type: "text", category: "generic" },
+      // Lets heater-cap check that a thermostat and its stays source belong to the same property.
+      { key: "propertyId", type: "number", category: "generic" },
     ],
     orders: [],
   };

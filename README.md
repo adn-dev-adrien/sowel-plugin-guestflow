@@ -24,6 +24,7 @@ rename the device in Sowel if you like). Its data, all in the `generic` category
 | `occupied` | boolean | a stay is in progress now |
 | `arrival` | text | ISO-8601 arrival of the current stay, else of the next one, else empty |
 | `departure` | text | ISO-8601 departure of the same stay, else empty |
+| `propertyId` | number | the property this device stands for (lets `heater-cap` match a thermostat to its stays source) |
 
 - `occupied` flips at the exact arrival and departure instant, on a timer, without waiting for the
   next read.
@@ -97,6 +98,10 @@ Réglage **« Thermostats voyageurs »** (`guest_thermostats`, texte, facultatif
 
 Vide, rien n'est créé. Une ligne mal formée est ignorée et journalisée. Les appareils sont relus au
 démarrage du plugin : après un changement du réglage, redémarrer le plugin.
+
+**Ajouter les lignes à la fin, jamais en milieu de liste.** L'identifiant suit le rang de la ligne dans son
+logement : réordonner les lignes déplace les souhaits stockés d'une chambre à une autre. Pour retirer une
+chambre, supprimer aussi son appareil dans Sowel, sinon son dernier état `preheated` reste vrai.
 
 Chaque ligne donne l'appareil `thermostat-<logement>-<rang>` (le rang est la place de la ligne parmi celles
 du même logement, à partir de 1 : renommer une chambre ne change pas son identifiant), de modèle

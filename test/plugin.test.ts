@@ -196,9 +196,11 @@ describe("stays as devices", () => {
       "occupied:boolean:generic",
       "arrival:text:generic",
       "departure:text:generic",
+      "propertyId:number:generic",
     ]);
+    expect(devices.data.get("property-2")).toMatchObject({ propertyId: 2 });
     expect(JSON.stringify([...devices.discovered.values()])).not.toContain("Julie");
-    expect(devices.data.get("property-1")).toEqual({ occupied: false, arrival: ARR, departure: DEP });
+    expect(devices.data.get("property-1")).toEqual({ occupied: false, arrival: ARR, departure: DEP, propertyId: 1 });
     expect(devices.data.get("property-2")).toMatchObject({ occupied: false, arrival: "2026-10-07T16:00:00+02:00" });
     expect(devices.status.get("property-1")).toBe("online");
     await plugin.stop();
@@ -216,10 +218,10 @@ describe("stays as devices", () => {
     await vi.advanceTimersByTimeAsync(30 * 60_000 - 1);
     expect(devices.data.get("property-1")?.occupied).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    expect(devices.data.get("property-1")).toEqual({ occupied: true, arrival: ARR, departure: DEP });
+    expect(devices.data.get("property-1")).toEqual({ occupied: true, arrival: ARR, departure: DEP, propertyId: 1 });
     serveKeys([withStay("1")], posted, 500); // guestFlow gone: the flip still happens
     await vi.advanceTimersByTimeAsync(Date.parse(DEP) - Date.now());
-    expect(devices.data.get("property-1")).toEqual({ occupied: false, arrival: "", departure: "" });
+    expect(devices.data.get("property-1")).toEqual({ occupied: false, arrival: "", departure: "", propertyId: 1 });
     await plugin.stop();
     const pushes = devices.pushes.length;
     await vi.advanceTimersByTimeAsync(10 * 24 * 60 * 60_000);
@@ -234,12 +236,12 @@ describe("stays as devices", () => {
     expect(devices.data.get("property-1")?.occupied).toBe(true);
     serveKeys([{ ...withStay("1"), action: "revoke" }]);
     await plugin.refresh!();
-    expect(devices.data.get("property-1")).toEqual({ occupied: false, arrival: "", departure: "" });
+    expect(devices.data.get("property-1")).toEqual({ occupied: false, arrival: "", departure: "", propertyId: 1 });
     serveKeys([withStay("1")]);
     await plugin.refresh!();
     serveKeys([]);
     await plugin.refresh!();
-    expect(devices.data.get("property-1")).toEqual({ occupied: false, arrival: "", departure: "" });
+    expect(devices.data.get("property-1")).toEqual({ occupied: false, arrival: "", departure: "", propertyId: 1 });
   });
 
   it("restarts with guestFlow down on the stays remembered in dataDir", async () => {
@@ -255,7 +257,7 @@ describe("stays as devices", () => {
     const second = build({ dataDir: dir });
     await second.plugin.start();
     expect(second.devices.discovered.get("property-1")?.model).toBe("Séjours Gîte");
-    expect(second.devices.data.get("property-1")).toEqual({ occupied: true, arrival: ARR, departure: DEP });
+    expect(second.devices.data.get("property-1")).toEqual({ occupied: true, arrival: ARR, departure: DEP, propertyId: 1 });
     await vi.advanceTimersByTimeAsync(0);
     expect(alarms(second.events)).toEqual(["system.alarm.raised:guestflow:unreachable"]);
     expect(second.devices.data.get("property-1")?.occupied).toBe(true);
@@ -289,6 +291,6 @@ describe("stays as devices", () => {
     await plugin.refresh!();
     expect(upserts).toEqual([]);
     expect(posted[0].results[0]).toMatchObject({ ok: false, error: "invalid_stay" });
-    expect(devices.data.get("property-1")).toEqual({ occupied: false, arrival: "", departure: "" });
+    expect(devices.data.get("property-1")).toEqual({ occupied: false, arrival: "", departure: "", propertyId: 1 });
   });
 });
