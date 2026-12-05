@@ -33,8 +33,16 @@ device per room, published by this plugin, on which `guest-home` writes the gues
    values are kept in `dataDir` and restored at start.
 4. **Commands** — the long poll accepts commands of `kind: "heating"` (`{ id, propertyId, equipmentId,
    payload: { mode, setpoint }, issuedAt }`) and publishes them on the bridge's `home_command` like a
-   light's, with `kind`. The occupancy guard of spec 002 rule 5 applies unchanged. `/ping` announces
-   `contract: 2`; guestFlow sends heating commands only to a plugin that announced it (gF §4.3).
+   light's, with `kind`. The occupancy guard of spec 002 rule 5 applies unchanged. A command without
+   `kind` is a light (a guestFlow that predates heating keeps working). No contract version is announced:
+   the plugin never calls `/ping`; guestFlow sends heating commands only for `guestHeatable` entries
+   (gF §4.3, corrected 2026-12-05).
+5. The setting is read at plugin start: a changed list needs a plugin restart. Ids follow the rank of a
+   line within its property: **reordering lines moves the stored wish to another room** — the README says
+   to append only, and to delete the device in Sowel when a line is removed (its last `preheated` would
+   otherwise stay true; `heater-cap` still refuses, but `guest-home` would accept).
+6. The « Séjours » devices (spec 001) gain the data `propertyId` (number), so `heater-cap` can check that
+   a thermostat and its stays source belong to the same property.
 
 ## Recipe `guest-home` v0.3.0
 
@@ -49,19 +57,23 @@ device per room, published by this plugin, on which `guest-home` writes the gues
    (gF rule 4), in this order:
    1. the equipment is on the slot (`not_entrusted`, first, so a refusal tells nothing of unknown ids);
    2. it is a « Thermostat voyageur » (`not_a_thermostat`);
-   3. `mode` is `comfort` or `frost`; `setpoint` a finite number in [17, 22], multiple of 0.5, required
+   3. the thermostat's `propertyId` equals the command's (`not_entrusted`) — before any other check, so
+      nothing is said about another lodging's opening (added at implementation, 2026-12-05);
+   4. `mode` is `comfort` or `frost`; `setpoint` a finite number in [17, 22], multiple of 0.5, required
       with `comfort` (`invalid_command`);
-   4. **at least one entrusted thermostat with the same `propertyId` reads `preheated: true`**
+   5. **at least one entrusted thermostat with the same `propertyId` reads `preheated: true`**
       (`not_heating_season`) — the lodging-wide opening of gF rule 1;
-   5. issued less than 60 s ago (`too_old`); at most 20 per thermostat per hour (`rate_limited`);
+   6. issued less than 60 s ago (`too_old`); at most 20 per thermostat per hour (`rate_limited`);
       id not handled in the last hour (already the case for lights).
    The result is reported as for lights. The plugin's `not_occupied` (plugin rule 3) is reported
    `order_failed`.
 4. **Series** — for every **selected** `(equipmentId, "temperature")` pair whose equipment is a shared
-   sensor, at each hour boundary, the 10 last complete hourly means from `ctx.helpers.history`
+   sensor **in the same zone as an entrusted thermostat** (the thermostat's equipment lives in its
+   room's zone, « Wiring » step 2), at each hour boundary, the 10 last complete hourly means from `ctx.helpers.history`
    (`from: "-11h", aggregation: "1h"`), sent through `home_series` like rain and energy. guestFlow
-   selects the temperature series only for rooms paired with an entrusted heating (gF rule 19), so no
-   other sensor's history leaves the house. The history rate limit (10 reads a minute) is shared with
+   selects `temperature` for every room tile and the outdoor block (one selection for readings and
+   series), so the zone test is what keeps every other sensor's history in the house (review of
+   2026-12-05). The history rate limit (10 reads a minute) is shared with
    the existing series: reads are spread over the round, as today.
 5. Nothing else changes: lights, readings, catalogue cadence.
 
@@ -75,7 +87,7 @@ room at 22 °C or at frost protection until departure. A forged `preheated` woul
 
 Plugin: setting parsing (valid, malformed, empty), stable ids, `guest_order` stamping and refusal
 without a stay, `thermostat_status` storage, unknown shapes refused, restore from `dataDir`, heating
-command published with `kind`, `contract: 2`.
+command published with `kind`, a command without `kind` stays a light.
 Recipe: slot validation; catalogue entry with `guestHeatable`; each refusal of rule 3 in order;
 lodging-wide opening (another room's `preheated` opens this one; another property's does not);
 `guest_order` JSON; temperature series only for selected pairs, 10 buckets, history refusal retried.
@@ -87,4 +99,4 @@ lodging-wide opening (another room's `preheated` opens this one; another propert
 2. One equipment « Capteur » per device, zone of its room, every data and order binding.
 3. Each `heater-cap` instance of these rooms: slot « Thermostat voyageur ».
 4. `guest-home` instance: slot « Chauffages confiés aux voyageurs » with the four.
-5. guestFlow Studio: each room's « Chauffage » and « Nom affiché » (Chambre Marron, Verte, Jaune).
+5. guestFlow Studio: each room's « Chauffage » and « Nom affiché » (Chambre Marron, Verte, Rose).
