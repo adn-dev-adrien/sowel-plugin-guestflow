@@ -24,6 +24,7 @@ rename the device in Sowel if you like). Its data, all in the `generic` category
 | `occupied` | boolean | a stay is in progress now |
 | `arrival` | text | ISO-8601 arrival of the current stay, else of the next one, else empty |
 | `departure` | text | ISO-8601 departure of the same stay, else empty |
+| `propertyId` | number | the property this device stands for (lets `heater-cap` match a thermostat to its stays source) |
 
 - `occupied` flips at the exact arrival and departure instant, on a timer, without waiting for the
   next read.
@@ -80,6 +81,57 @@ The plugin publishes one device, source id `home-bridge` (model « Domotique Gue
 To wire it: create an equipment from the `home-bridge` device (all its data and orders bound,
 aliases left as the keys), then add one `guest-home` recipe bound to it.
 
+## Thermostats voyageurs (v0.6.0)
+
+Les voyageurs peuvent piloter le chauffage de leur chambre depuis l'appli séjour une fois que la maison
+a dû préchauffer pour leur séjour. Un chauffage appartient à la recette `heater-cap`, et une recette
+n'en commande pas une autre : le plugin publie donc **un appareil « Thermostat voyageur » par chambre**,
+sur lequel `guest-home` écrit le souhait du voyageur et `heater-cap` ce que la pièce fait.
+
+Réglage **« Thermostats voyageurs »** (`guest_thermostats`, texte, facultatif) : une chambre par ligne,
+`identifiant du logement: nom`, par exemple :
+
+```
+1: Chambre Nord
+1: Chambre Est
+```
+
+Vide, rien n'est créé. Une ligne mal formée est ignorée et journalisée. Les appareils sont relus au
+démarrage du plugin : après un changement du réglage, redémarrer le plugin.
+
+**Ajouter les lignes à la fin, jamais en milieu de liste.** L'identifiant suit le rang de la ligne dans son
+logement : réordonner les lignes déplace les souhaits stockés d'une chambre à une autre. Pour retirer une
+chambre, supprimer aussi son appareil dans Sowel, sinon son dernier état `preheated` reste vrai.
+
+Chaque ligne donne l'appareil `thermostat-<logement>-<rang>` (le rang est la place de la ligne parmi celles
+du même logement, à partir de 1 : renommer une chambre ne change pas son identifiant), de modèle
+« Thermostat voyageur <nom> ».
+
+| Clé | Type | Valeur |
+| --- | --- | --- |
+| `propertyId` | donnée, nombre | le logement de la chambre |
+| `guestMode` | donnée, texte | `comfort`, `frost` ou vide : ce que le voyageur a demandé |
+| `guestSetpoint` | donnée, nombre | la consigne demandée, ou vide |
+| `guestStay` | donnée, texte | l'arrivée (ISO) du séjour en cours quand le souhait a été reçu |
+| `preheated`, `heating` | donnée, booléen | la maison a préchauffé ; la pièce chauffe |
+| `target` | donnée, nombre | la consigne que la pièce vise |
+| `cut` | donnée, texte | `window` si le chauffage est coupé par une fenêtre, sinon vide |
+| `ownerMode` | donnée, texte | le mode du propriétaire |
+| `guest_order` | ordre, texte | `{ "mode": "comfort"\|"frost", "setpoint": 20.5 }`, envoyé par `guest-home` |
+| `thermostat_status` | ordre, texte | `{ "preheated", "heating", "target", "cut", "ownerMode" }`, envoyé par `heater-cap` |
+
+- **Le plugin enregistre, il ne décide rien.** Un `guest_order` est **refusé** (`not_occupied`, rien n'est
+  enregistré) si aucun séjour n'occupe le logement maintenant ; sinon il est enregistré et daté de
+  l'arrivée de ce séjour. Un JSON mal formé, quel que soit l'ordre, est refusé sans rien enregistrer.
+- Les dernières valeurs sont gardées dans le dossier de données du plugin et rétablies au démarrage.
+- **Commandes de chauffage** : le long poll accepte les commandes `kind: "heating"`
+  (`payload: { mode, setpoint }`) et les publie sur `home_command` comme celles d'une lumière, avec
+  leur `kind`. La garde d'occupation (`not_occupied`) s'applique de la même façon. Une commande sans
+  `kind` est une lumière : le plugin reste compatible avec un guestFlow qui parle encore le contrat 1.
+- Câblage dans Sowel : un équipement « Capteur » par appareil (le cœur n'a pas de thermostat sans relais),
+  chaque donnée et chaque ordre lié ; puis l'emplacement « Thermostat voyageur » de chaque `heater-cap`
+  et l'emplacement « Chauffages confiés aux voyageurs » de `guest-home`.
+
 ## Setup
 
 1. In Sowel, turn **Shared access** on (Settings) and set its public address.
@@ -116,7 +168,9 @@ Signed with `Authorization: Bearer <GATE_API_KEY>`, `X-Gate-Timestamp` (ms) and
 - `PUT /public/v1/home/catalog` ← `{ equipments: [{ id, name, zonePath, type, guestSwitchable?, readings: [{ alias, category, unit }] }] }` → `{ selection: [{ equipmentId, alias }] }`
 - `POST /public/v1/home/readings` ← `{ readings: [{ equipmentId, alias, value, unit, measuredAt }] }`
 - `POST /public/v1/home/series` ← `{ series: [{ equipmentId, alias, buckets: [{ time, value }] }] }` (24 buckets at most)
-- `GET /public/v1/home/commands?wait=25` → `{ commands: [{ id, propertyId, equipmentId, value: "on"|"off", issuedAt }] }`
+- `GET /public/v1/home/commands?wait=25` → `{ commands: [{ id, propertyId, equipmentId, value: "on"|"off", issuedAt }] }`,
+  and, from contract 2, heating commands `{ id, kind: "heating", propertyId, equipmentId, payload: { mode: "comfort"|"frost", setpoint }, issuedAt }`
+  (a command without `kind` is a light)
 - `POST /public/v1/home/commands/results` ← `{ results: [{ id, ok, reason? }] }`
 
 ## Development

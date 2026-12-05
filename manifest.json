@@ -3,7 +3,7 @@
   "type": "integration",
   "name": "guestFlow",
   "version": "0.5.0",
-  "description": "Gate keys for guestFlow stays (one shared access per stay, created 7 days before arrival and ended with the stay), and one device per property telling whether it is occupied, with the current or next stay's dates; and a home-automation bridge carrying the guest app's « Domotique » page (catalogue, readings, guests' light commands) for the guest-home recipe",
+  "description": "Gate keys for guestFlow stays (one shared access per stay, created 7 days before arrival and ended with the stay), and one device per property telling whether it is occupied, with the current or next stay's dates; and a home-automation bridge carrying the guest app's « Domotique » page (catalogue, readings, guests' light and heating commands) for the guest-home recipe; and one « Thermostat voyageur » device per heated room, shared by the guest-home and heater-cap recipes",
   "icon": "KeyRound",
   "repo": "adn-dev-adrien/sowel-plugin-guestflow",
   "author": "adn-dev-adrien",
@@ -27,6 +27,13 @@
       "label": "Signing secret (GATE_SIGNING_SECRET)",
       "type": "password",
       "required": true
+    },
+    {
+      "key": "guest_thermostats",
+      "label": "Thermostats voyageurs (one per line: propertyId: name)",
+      "type": "text",
+      "required": false,
+      "placeholder": "1: Chambre Nord"
     }
   ]
 }

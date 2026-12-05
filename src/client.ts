@@ -159,13 +159,26 @@ export class GuestFlowClient {
       .map((c) => (c as { id?: unknown } | null)?.id)
       .filter((id): id is number => Number.isSafeInteger(id) && (id as number) > 0);
     return {
-      commands: commands.filter(isHomeCommand).map((c) => ({
-        id: c.id,
-        propertyId: c.propertyId,
-        equipmentId: c.equipmentId,
-        value: c.value,
-        issuedAt: c.issuedAt,
-      })),
+      commands: commands.filter(isHomeCommand).map(
+        (c): HomeCommand =>
+          c.kind === "heating"
+            ? {
+                id: c.id,
+                kind: "heating",
+                propertyId: c.propertyId,
+                equipmentId: c.equipmentId,
+                payload: { mode: c.payload.mode, setpoint: c.payload.setpoint ?? null },
+                issuedAt: c.issuedAt,
+              }
+            : {
+                id: c.id,
+                ...(c.kind === "light" ? { kind: "light" as const } : {}),
+                propertyId: c.propertyId,
+                equipmentId: c.equipmentId,
+                value: c.value,
+                issuedAt: c.issuedAt,
+              },
+      ),
       invalid,
     };
   }
@@ -248,15 +261,25 @@ export class GuestFlowClient {
 function isHomeCommand(value: unknown): value is HomeCommand {
   if (!value || typeof value !== "object") return false;
   const c = value as Record<string, unknown>;
-  return (
+  const common =
     Number.isSafeInteger(c.id) &&
     (c.id as number) > 0 &&
     Number.isSafeInteger(c.propertyId) &&
     typeof c.equipmentId === "string" &&
     c.equipmentId.length > 0 &&
-    (c.value === "on" || c.value === "off") &&
-    typeof c.issuedAt === "string"
-  );
+    typeof c.issuedAt === "string";
+  if (!common) return false;
+  if (c.kind === "heating") {
+    const p = c.payload as Record<string, unknown> | null | undefined;
+    return (
+      !!p &&
+      typeof p === "object" &&
+      (p.mode === "comfort" || p.mode === "frost") &&
+      (p.setpoint === undefined || p.setpoint === null || (typeof p.setpoint === "number" && Number.isFinite(p.setpoint)))
+    );
+  }
+  // No kind: a guestFlow of contract 1, whose commands are all lights.
+  return (c.kind === undefined || c.kind === "light") && (c.value === "on" || c.value === "off");
 }
 
 function isGateKey(value: unknown): value is GateKey {

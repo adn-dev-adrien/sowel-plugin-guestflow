@@ -17,6 +17,11 @@
  * guests' light commands down — between guestFlow and the `guest-home` recipe.
  * The plugin decides nothing there and sends no order to any equipment.
  *
+ * Guest heating (spec 003): one « Thermostat voyageur » device per line of the
+ * `guest_thermostats` setting — the blackboard on which `guest-home` writes the
+ * guest's wish and `heater-cap` what the room does. The plugin stores, it decides
+ * nothing.
+ *
  * guestFlow holds no credential on the house; a Sowel that is down is noticed
  * by guestFlow itself, when the list has not been read for three hours.
  */
@@ -24,6 +29,22 @@
 import { GuestFlowClient, GuestFlowError, checkBaseUrl } from "./client.js";
 import { applyKeys } from "./sync.js";
 import { BRIDGE_ID, HomeBridge } from "./home.js";
+import {
+  EMPTY_VALUES,
+  GUEST_ORDER,
+  STATUS_ORDER,
+  dataOf,
+  describeThermostat,
+  isThermostatId,
+  loadThermostats,
+  parseGuestOrder,
+  parseStatus,
+  parseThermostats,
+  saveThermostats,
+  thermostatSourceId,
+  type ThermostatLine,
+  type ThermostatValues,
+} from "./thermostats.js";
 import {
   EMPTY_MEMORY,
   discoveredDeviceOf,
@@ -89,6 +110,13 @@ const SETTINGS: IntegrationSettingDef[] = [
     type: "password",
     required: true,
   },
+  {
+    key: "guest_thermostats",
+    label: "Thermostats voyageurs (one per line: propertyId: name)",
+    type: "text",
+    required: false,
+    placeholder: "1: Chambre Nord",
+  },
 ];
 
 class GuestFlowPlugin implements IntegrationPlugin {
@@ -116,6 +144,8 @@ class GuestFlowPlugin implements IntegrationPlugin {
   private memoryLoaded = false;
   private boundaryTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly home: HomeBridge;
+  /** The « Thermostat voyageur » devices of the setting, and their last values. */
+  private thermostats = new Map<string, { line: ThermostatLine; values: ThermostatValues }>();
 
   constructor(deps: PluginDeps) {
     this.logger = deps.logger;
@@ -187,6 +217,7 @@ class GuestFlowPlugin implements IntegrationPlugin {
       );
     }
     this.restoreMemory();
+    this.startThermostats();
     // Connected means « running »: a failed read is an alarm, and the owner
     // keeps the Refresh button to read again.
     this.status = "connected";
@@ -203,9 +234,9 @@ class GuestFlowPlugin implements IntegrationPlugin {
     await this.home.stop();
     await this.running?.catch(() => {});
     this.clearBoundary();
-    for (const id of Object.keys(this.memory.properties)) {
+    for (const id of [...Object.keys(this.memory.properties).map(sourceIdOf), ...this.thermostats.keys()]) {
       try {
-        this.deviceManager.updateDeviceStatus(PLUGIN_ID, sourceIdOf(id), "offline");
+        this.deviceManager.updateDeviceStatus(PLUGIN_ID, id, "offline");
       } catch {
         // the core is going down with us
       }
@@ -216,13 +247,87 @@ class GuestFlowPlugin implements IntegrationPlugin {
     this.status = "disconnected";
   }
 
-  /** The `guest-home` recipe's orders to the bridge — the only device that takes any. */
+  /** Orders: the bridge's (from `guest-home`) and the thermostats' (from `guest-home` and `heater-cap`). */
   async executeOrder(device: unknown, orderKeyOrDispatchConfig: unknown, value: unknown): Promise<void> {
     const sourceId = (device as { sourceDeviceId?: unknown } | null)?.sourceDeviceId;
+    const key = orderKeyOf(orderKeyOrDispatchConfig);
+    if (isThermostatId(sourceId) && this.thermostats.has(sourceId)) {
+      this.thermostatOrder(sourceId, key, value);
+      return;
+    }
     if (sourceId !== undefined && sourceId !== BRIDGE_ID) {
       throw new Error(`guestFlow device ${String(sourceId)} takes no order`);
     }
-    await this.home.order(orderKeyOf(orderKeyOrDispatchConfig), value);
+    await this.home.order(key, value);
+  }
+
+  // ── Guest thermostats (spec 003) ───────────────────────────
+
+  private startThermostats(): void {
+    const { lines, ignored } = parseThermostats(this.setting("guest_thermostats"));
+    for (const line of ignored) {
+      this.logger.warn({ line }, "guest_thermostats: line ignored (expected « propertyId: name »)");
+    }
+    let saved: Record<string, ThermostatValues> = {};
+    if (this.dataDir) {
+      try {
+        saved = loadThermostats(this.dataDir);
+      } catch (err) {
+        this.logger.warn(
+          { err: err instanceof Error ? err.message : String(err) },
+          "Thermostats memory unreadable: starting empty",
+        );
+      }
+    }
+    this.thermostats = new Map();
+    for (const line of lines) {
+      const id = thermostatSourceId(line);
+      const values = saved[id] ?? EMPTY_VALUES;
+      this.thermostats.set(id, { line, values });
+      try {
+        this.deviceManager.upsertFromDiscovery(PLUGIN_ID, PLUGIN_ID, describeThermostat(line));
+        this.deviceManager.updateDeviceStatus(PLUGIN_ID, id, "online");
+        this.deviceManager.updateDeviceData(PLUGIN_ID, id, dataOf(line, values));
+      } catch (err) {
+        this.logger.warn(
+          { device: id, err: err instanceof Error ? err.message : String(err) },
+          "Thermostat device could not be declared",
+        );
+      }
+    }
+  }
+
+  private thermostatOrder(sourceId: string, key: string, value: unknown): void {
+    const entry = this.thermostats.get(sourceId);
+    if (!entry) throw new Error(`guestFlow device ${sourceId} takes no order`);
+    let values: ThermostatValues;
+    if (key === GUEST_ORDER) {
+      const wish = parseGuestOrder(value);
+      const now = valuesOf(this.memory, entry.line.propertyId, Date.now());
+      if (!now.occupied) throw new Error("not_occupied");
+      values = { ...entry.values, guestMode: wish.mode, guestSetpoint: wish.setpoint, guestStay: now.arrival };
+    } else if (key === STATUS_ORDER) {
+      values = { ...entry.values, ...parseStatus(value) };
+    } else {
+      throw new Error(`Unsupported order: ${key || "(none)"}`);
+    }
+    entry.values = values;
+    this.deviceManager.updateDeviceData(PLUGIN_ID, sourceId, dataOf(entry.line, values));
+    this.saveThermostats();
+  }
+
+  private saveThermostats(): void {
+    if (!this.dataDir) return;
+    const all: Record<string, ThermostatValues> = {};
+    for (const [id, e] of this.thermostats) all[id] = e.values;
+    try {
+      saveThermostats(this.dataDir, all);
+    } catch (err) {
+      this.logger.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        "Thermostats memory could not be written",
+      );
+    }
   }
 
   /** « Relever maintenant »: the integration's Refresh button. */
@@ -349,7 +454,7 @@ class GuestFlowPlugin implements IntegrationPlugin {
           this.deviceManager.updateDeviceStatus(PLUGIN_ID, sourceId, "online");
         }
         const values = valuesOf(this.memory, id, now);
-        this.deviceManager.updateDeviceData(PLUGIN_ID, sourceId, { ...values });
+        this.deviceManager.updateDeviceData(PLUGIN_ID, sourceId, { ...values, propertyId: Number(id) });
       } catch (err) {
         this.logger.warn(
           { property: id, err: err instanceof Error ? err.message : String(err) },

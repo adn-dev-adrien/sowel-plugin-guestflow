@@ -1,6 +1,6 @@
 {
   "name": "sowel-plugin-guestflow",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Sowel plugin: gate keys, stay devices and the home-automation bridge for guestFlow",
   "type": "module",
   "main": "dist/index.js",
