@@ -1,7 +1,7 @@
 # Spec 001 — Stays as Sowel equipment (v0.4.0)
 
 Status: **draft, awaiting Adrien's validation**. Summary: `maquettes/stays.html`.
-Companion specs: guestFlow `specs/sowel-stays-in-keys.md` (contract v3),
+Companion specs: guestFlow `specs/guest-app/gate-access-sowel-connector.md` (contracts v3 and v4, rules 4b-4c),
 `sowel-recipe-heater-cap/specs/002-smart-heating/spec.md` (the consumer).
 
 ## Why
@@ -25,6 +25,13 @@ second API, the same list carries the stay itself (contract v3) and this plugin 
    next read. Cancelled (`revoke`) and refused stays are dropped.
 4. **Memory** — the last list read is written to `deps.dataDir` and reloaded at start, so a
    Sowel restart while guestFlow is down keeps the stays.
+4b. **Every property** (contract v4, 2026-12-27) — this Sowel gives plugins no data directory, so
+   rule 4's memory lives in RAM only, and a property with no stay in the coming week (the Estiva
+   closed for the winter) was forgotten at each restart: its device stayed offline. guestFlow now
+   sends `properties: [{ propertyId, propertyName }]` beside the keys; every listed property joins
+   the known ones and is published online, unoccupied, with no dates. A malformed entry is dropped,
+   an absent list (older guestFlow) changes nothing, and a property that leaves the list keeps its
+   device. guestFlow side: `specs/guest-app/gate-access-sowel-connector.md` rule 4c.
 5. **Shared access off** — today the plugin goes to `error` without `sharedAccess`. From v0.4.0
    stays are still published; keys are reported `ok: false, error: "shared_access_off"`.
 6. **Refusals** — a stay longer than 31 days or whose departure is not after its arrival is
@@ -37,6 +44,7 @@ No new endpoint, no new secret, no guest name on the device.
 - `stay` absent / malformed → key still applied, no device change.
 - Device values for: before arrival, during, after departure, cancelled, two stays in a row,
   two properties.
+- A property listed with no stay (contract v4) is published online, unoccupied; a malformed entry is dropped.
 - Timer flips `occupied` at the boundary; restart with guestFlow down restores from `dataDir`.
 - `sharedAccess` missing → devices published, keys reported.
 

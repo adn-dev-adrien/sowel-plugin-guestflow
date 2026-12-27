@@ -117,6 +117,12 @@ export interface Stay {
   departure: string;
 }
 
+/** A property guestFlow names beside the keys (contract v4), with or without a stay in sight. */
+export interface PropertyRef {
+  propertyId: number;
+  propertyName: string;
+}
+
 export interface GateKey {
   reservationId: string;
   action: "create" | "revoke";
