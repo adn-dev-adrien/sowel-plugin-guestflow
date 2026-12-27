@@ -59,7 +59,7 @@ function build(
 }
 
 /** guestFlow as it answers: signed with the plugin's secret "s", unless `forged`. */
-function serveKeys(keys: unknown[], posted: unknown[] = [], status = 200, forged = false) {
+function serveKeys(keys: unknown[], posted: unknown[] = [], status = 200, forged = false, properties?: unknown[]) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: URL, init: RequestInit) => {
@@ -70,7 +70,7 @@ function serveKeys(keys: unknown[], posted: unknown[] = [], status = 200, forged
         const sig = signResponse(forged ? "not-the-secret" : "s", reqSig, text);
         return new Response(text, { status: 200, headers: { "X-Gate-Response-Signature": sig } });
       };
-      if (String(url).endsWith("/keys")) return answer({ keys });
+      if (String(url).endsWith("/keys")) return answer(properties ? { keys, properties } : { keys });
       if (String(url).includes("/home/commands?")) return answer({ commands: [] });
       posted.push(JSON.parse(String(init.body)));
       return answer({ stored: 1 });
@@ -180,6 +180,23 @@ describe("stays as devices", () => {
   afterEach(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
     dir = "";
+  });
+
+  it("keeps a property guestFlow names with no stay in sight online, unoccupied (contract v4)", async () => {
+    vi.useFakeTimers({ now: new Date("2026-10-05T12:00:00+02:00") });
+    serveKeys([withStay("1")], [], 200, false, [
+      { propertyId: 1, propertyName: "Gîte" },
+      { propertyId: 2, propertyName: "Estiva" },
+      { propertyId: "3", propertyName: "Bad" },
+    ]);
+    const { plugin, devices } = build();
+    await plugin.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([...devices.discovered.keys()]).toEqual(["home-bridge", "property-1", "property-2"]);
+    expect(devices.discovered.get("property-2")!.model).toBe("Séjours Estiva");
+    expect(devices.status.get("property-2")).toBe("online");
+    expect(devices.data.get("property-2")).toMatchObject({ occupied: false, arrival: "", departure: "", propertyId: 2 });
+    await plugin.stop();
   });
 
   it("publishes one device per property, with no guest name, and keeps the key unchanged", async () => {

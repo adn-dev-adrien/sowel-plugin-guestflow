@@ -163,7 +163,8 @@ Signed with `Authorization: Bearer <GATE_API_KEY>`, `X-Gate-Timestamp` (ms) and
 
 - `GET /public/v1/gate/keys` → `{ now, keys: [{ reservationId, action: "create"|"revoke", label, startsAt, endsAt, stay? }] }`,
   with the optional `stay: { propertyId, propertyName, arrival, departure }` (contract v3, ISO-8601
-  with offset)
+  with offset), and `properties: [{ propertyId, propertyName }]` (contract v4): every property, so one
+  with no stay in the coming week keeps its device online, unoccupied
 - `POST /public/v1/gate/results` ← `{ results: [{ reservationId, action, ok: true, state, code, url } | { reservationId, action, ok: false, error, message }] }`
 - `PUT /public/v1/home/catalog` ← `{ equipments: [{ id, name, zonePath, type, guestSwitchable?, readings: [{ alias, category, unit }] }] }` → `{ selection: [{ equipmentId, alias }] }`
 - `POST /public/v1/home/readings` ← `{ readings: [{ equipmentId, alias, value, unit, measuredAt }] }`

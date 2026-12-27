@@ -66,6 +66,7 @@ import type {
   IntegrationStatus,
   Logger,
   PluginDeps,
+  PropertyRef,
   SettingsManager,
   SharedAccessApi,
 } from "./types.js";
@@ -360,8 +361,8 @@ class GuestFlowPlugin implements IntegrationPlugin {
     const client = this.client();
     let results: GateResult[];
     try {
-      const keys = await client.keys();
-      this.takeStays(keys);
+      const { keys, properties } = await client.list();
+      this.takeStays(keys, properties);
       results = this.sharedAccess ? applyKeys(this.sharedAccess, keys) : keys.map(sharedAccessOff);
       await client.results(results);
     } catch (err) {
@@ -422,8 +423,8 @@ class GuestFlowPlugin implements IntegrationPlugin {
     this.publishStays(true);
   }
 
-  private takeStays(keys: GateKey[]): void {
-    const { memory, ignored } = staysFromKeys(keys, this.memory);
+  private takeStays(keys: GateKey[], properties: PropertyRef[]): void {
+    const { memory, ignored } = staysFromKeys(keys, this.memory, properties);
     for (const i of ignored) {
       this.logger.warn({ reservationId: i.reservationId, error: i.error }, "Stay ignored for the devices");
     }

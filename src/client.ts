@@ -8,6 +8,7 @@ import type {
   HomeResult,
   HomeSelectionPair,
   HomeSeries,
+  PropertyRef,
   Stay,
 } from "./types.js";
 
@@ -103,10 +104,18 @@ export class GuestFlowClient {
   }
 
   async keys(): Promise<GateKey[]> {
+    return (await this.list()).keys;
+  }
+
+  /** The keys, and every property guestFlow names (contract v4; empty from an older guestFlow). */
+  async list(): Promise<{ keys: GateKey[]; properties: PropertyRef[] }> {
     const body = await this.request("gate", "GET", "/keys");
-    const keys = (body as { keys?: unknown }).keys;
+    const { keys, properties } = body as { keys?: unknown; properties?: unknown };
     if (!Array.isArray(keys)) throw new GuestFlowError("guestFlow answered without keys[]", 200);
-    return keys.filter(isGateKey).map(withStay);
+    return {
+      keys: keys.filter(isGateKey).map(withStay),
+      properties: Array.isArray(properties) ? properties.flatMap(parseProperty) : [],
+    };
   }
 
   async results(results: GateResult[]): Promise<void> {
@@ -303,6 +312,15 @@ function withStay(key: GateKey): GateKey {
   const { reservationId, action, label, startsAt, endsAt } = key;
   const stay = parseStay((key as { stay?: unknown }).stay);
   return stay ? { reservationId, action, label, startsAt, endsAt, stay } : { reservationId, action, label, startsAt, endsAt };
+}
+
+/** A well-formed `{ propertyId, propertyName }`, else nothing: a bad entry never costs the list. */
+export function parseProperty(value: unknown): PropertyRef[] {
+  if (!value || typeof value !== "object") return [];
+  const p = value as Record<string, unknown>;
+  if (typeof p.propertyId !== "number" || !Number.isSafeInteger(p.propertyId)) return [];
+  if (typeof p.propertyName !== "string" || !p.propertyName.trim()) return [];
+  return [{ propertyId: p.propertyId, propertyName: p.propertyName.trim() }];
 }
 
 export function parseStay(value: unknown): Stay | undefined {

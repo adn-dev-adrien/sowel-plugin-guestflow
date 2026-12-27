@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spanRefusal } from "./sync.js";
-import type { DiscoveredDevice, GateKey } from "./types.js";
+import type { DiscoveredDevice, GateKey, PropertyRef } from "./types.js";
 
 // ============================================================
 // Stays as devices. Each property guestFlow names becomes the device
@@ -62,8 +62,11 @@ export function discoveredDeviceOf(propertyName: string, propertyId: number | st
 export function staysFromKeys(
   keys: GateKey[],
   previous: StaysMemory,
+  listed: PropertyRef[] = [],
 ): { memory: StaysMemory; ignored: { reservationId: string; error: string }[] } {
   const properties = { ...previous.properties };
+  // Contract v4: a property with no stay in sight (closed for the season) stays known, unoccupied.
+  for (const p of listed) properties[String(p.propertyId)] = p.propertyName;
   const stays: StayEntry[] = [];
   const ignored: { reservationId: string; error: string }[] = [];
   for (const key of keys) {
